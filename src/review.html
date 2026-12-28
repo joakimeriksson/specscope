@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Specscope · A/B review</title>
+<style>
+*{box-sizing:border-box}
+body{background:#10141e;color:#eff4f7;font:16px system-ui;margin:0}
+main{width:min(980px,94%);margin:auto}
+header{position:sticky;top:0;padding:16px 0;background:#10141e;border-bottom:1px solid #495568}
+h1{font-size:23px;margin:6px 0}
+p,small{color:#afbdce}
+nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button{color:inherit;background:#253143;border:1px solid transparent;padding:10px 15px;border-radius:6px;cursor:pointer;font:inherit}
+button:hover,button[aria-pressed=true]{border-color:#6bf2ce;color:#6bf2ce}
+input{width:100%;margin:16px 0;accent-color:#6bf2ce}
+output{margin-left:auto;font-family:monospace}
+table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}
+th,td{padding:9px 5px;border-bottom:1px solid #283346}
+td button{font:14px monospace;padding:6px}
+tr.current{background:#193c40}
+td:last-child{color:#ffcb88}
+@media(max-width:600px){table{font-size:13px}button{padding:8px}td,th{padding:7px 3px}}
+</style>
+<main>
+<header>
+<h1>Specscope · A/B review</h1>
+<p id="info"></p>
+<nav>
+<button id="play">Play</button>
+<button id="left" aria-pressed="true">A · Reference</button>
+<button id="right" aria-pressed="false">B · Render</button>
+<button id="loop" aria-pressed="false">Loop off</button>
+<output id="time"></output>
+</nav>
+<input id="position" type="range" step="0.001" aria-label="Position in reference clip">
+</header>
+<p>Choose a time to loop four beats. Use 1 and 2 to switch takes. Chord, low peak and upper peak are estimates.</p>
+<small>Distance measures pitch-class redistribution from 0 to 1. Positive change times mean B moved later after alignment.</small>
+<table>
+<thead><tr><th>Time A</th><th>A / low · high</th><th>B / low · high</th><th>Distance</th><th>Change</th></tr></thead>
+<tbody></tbody>
+</table>
+<audio src="a.wav" preload="auto"></audio>
+<audio src="b.wav" preload="auto"></audio>
+</main>
+<script>
+const report = REPORT_JSON;
+const {beats, beat_s:beat, alignment:fit} = report;
+const [a,b] = document.querySelectorAll('audio');
+const el = id => document.getElementById(id);
+const slider = el('position');
+const offset = fit.offset_ms / 1000, rate = 1 + fit.drift_ms_per_min / 60000;
+const start = beats[0].a_s, end = beats[beats.length-1].a_s + beat;
+let loop = null, active = -1, playing = false;
+slider.min = start;
+slider.max = end;
+el('info').textContent = 'B delay ' + fit.offset_ms.toFixed(1) + ' ms   ·   drift ' +
+    fit.drift_ms_per_min.toFixed(1) + ' ms/min   ·   ' + (60/beat).toFixed(2) + ' BPM';
+function select(second) {
+    b.muted = !second;
+    a.muted = second;
+    el('left').setAttribute('aria-pressed',!second);
+    el('right').setAttribute('aria-pressed',second);
+}
+function seek(t) {
+    a.currentTime = t;
+    b.currentTime = Math.max(0,offset + t*rate);
+}
+function pause() {
+    a.pause();
+    b.pause();
+    playing = false;
+    el('play').textContent = 'Play';
+}
+async function play() {
+    if (a.currentTime < start || a.currentTime >= end) seek(loop ?? start);
+    b.playbackRate = rate;
+    playing = true;
+    el('play').textContent = 'Pause';
+    try {
+        await Promise.all([a.play(),b.play()]);
+    } catch (e) {
+        if (e.name !== 'AbortError') {
+            pause();
+            el('info').textContent = 'Could not play audio. Keep both WAVs beside this page. ' + e.message;
+        }
+    }
+}
+function setLoop(t) {
+    loop = t;
+    el('loop').setAttribute('aria-pressed',loop !== null);
+    el('loop').textContent = loop === null ? 'Loop off' : 'Loop from ' + loop.toFixed(2);
+}
+function update() {
+    let t = a.currentTime;
+    if (playing && loop !== null && (t >= Math.min(end,loop+4*beat) || a.ended)) {
+        seek(loop);
+        if (a.paused || b.paused) play();
+    } else if (playing && (t >= end || a.ended || b.ended)) {
+        pause();
+        seek(start);
+    } else if (playing && !a.seeking && !b.seeking && Math.abs(b.currentTime-offset-t*rate) > 0.045) {
+        b.currentTime = Math.max(0,offset+t*rate);
+    }
+    slider.value = t;
+    el('time').textContent = t.toFixed(2) + ' s';
+    const i = Math.floor((t-start)/beat);
+    if (i !== active) {
+        rows[active]?.classList.remove('current');
+        rows[i]?.classList.add('current');
+        active = i;
+    }
+    requestAnimationFrame(update);
+}
+function describe(h) {
+    return h.chord + '/' + (h.low_peak || '–') + ' · ' + (h.upper_peak || '–');
+}
+const rows = beats.map(item => {
+    const row = document.querySelector('tbody').insertRow();
+    const jump = document.createElement('button');
+    jump.textContent = item.a_s.toFixed(2);
+    jump.onclick = () => { setLoop(item.a_s); seek(loop); play(); };
+    row.insertCell().append(jump);
+    const delta = item.change_delta_ms;
+    for (const value of [describe(item.a),describe(item.b),item.chroma_distance.toFixed(2),
+        delta === null ? '–' : (delta>0?'+':'') + Math.round(delta) + ' ms']) {
+        row.insertCell().textContent = value;
+    }
+    return row;
+});
+el('play').onclick = () => playing ? pause() : play();
+el('left').onclick = () => select(false);
+el('right').onclick = () => select(true);
+el('loop').onclick = () => setLoop(loop === null ? Math.max(start,a.currentTime) : null);
+slider.oninput = () => { setLoop(null); seek(+slider.value); };
+document.onkeydown = e => {
+    if (!e.metaKey && !e.ctrlKey && ['1','2'].includes(e.key)) select(e.key==='2');
+};
+select(false);
+seek(start);
+update();
+</script>
+</html>

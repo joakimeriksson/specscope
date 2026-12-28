@@ -11,7 +11,7 @@ cargo install --path .        # or: cargo build --release  ->  target/release/sp
 ```
 
 An `INPUT` is `FILE` or `FILE:START:END` (seconds, either may be empty): WAV (16/24/32-bit, float), FLAC, or raw
-16-bit little-endian (`.raw`, with `--raw-rate` / `--raw-channels`). Every command prints a readable summary, and
+16-bit little-endian (`.raw`, with `--raw-rate` / `--raw-channels`). Analysis commands print a readable summary, and
 `--json FILE` writes its numbers for scripts and CI.
 
 ## Views
@@ -57,6 +57,65 @@ specscope pitch note.wav && specscope partials note.wav
 specscope chords song.wav --bpm auto
 specscope notes song.wav:61.4:76.4 --lo 60 --hi 96 --midi lead.mid --bpm 128 --grid 4 -o roll.png
 ```
+
+## Comparing a reference and a render
+
+Use A for the reference and B for the render. Times start at zero **within each selected clip**.
+The analysis commands run locally. They accept WAV, FLAC and raw PCM, including slices.
+
+```sh
+specscope align reference.wav render.wav --max-lag 0.1 --json alignment.json
+specscope compare reference.wav render.wav --bpm 113 --downbeat 0.32 --max-lag 0.1 --json beats.json
+specscope review reference.wav render.wav --bpm 113 --downbeat 0.32 --max-lag 0.1 -o listening
+specscope timbre reference.wav:3:4 render.wav:4:5 --hz 440 --json tone.json
+```
+
+**align** compares spectral attacks on a 5 ms grid. A positive offset means B plays the event later.
+For example, +100 ms with +30 ms/min drift maps 60 seconds in A to 60.130 seconds in B.
+The JSON includes each window's correlation and its margin above the next peak at least 30 ms away.
+The fit uses median pairwise slopes, with zero drift assumed for fewer than three usable windows.
+Use at least one second of audio and preferably 24 seconds or more for drift.
+
+Repetition can give multiple plausible matches. If you already trimmed the count-in, try a search radius
+shorter than one subdivision. For a known delay use `--offset-ms 120` or `--offset-ms=-120` with
+compare or review to bypass the fit. Large tempo changes or rearrangements need separate clips.
+
+**compare** reports complete overlapping beats. Each row gives the chord, strongest low and upper
+spectral peaks (C1–G#3 and A3–C6), and distance between normalized pitch-class profiles
+(0 identical, 1 disjoint). Peaks can be overtones. JSON also contains the 12 pitch-class weights
+in C through B order, dominant bass class and both timelines. Change time is the strongest
+redistribution of pitch classes within half a beat of the boundary. A positive delta means B changed
+later after alignment. A missing delta means at least one side lacked a distinct change.
+Attacks, long releases and overlapping voices can all shift these estimates.
+
+**review** creates a new directory. Open `listening/index.html` in a browser. Use 1 and 2 to switch
+sources and click any beat to loop up to four beats. B follows A's clock using the fitted playback
+rate. This is a listening aid with browser-level sync. The directory includes **audio copies**
+of both selected clips as 16-bit WAVs at their original sample rates. Keep it private for private material.
+
+**timbre** compares isolated tones. Supply the measured fundamental of A and optionally `--hz-b`
+for B. Each harmonic level is relative to that clip's loudest partial. JSON includes both envelopes,
+attack difference and up to 16 partial differences in dB (B minus A). Use a short clip starting just
+before the attack. The partial estimator uses at most the first 1,048,576 samples.
+
+## Optional stem worker
+
+`stems` requires a complete WAV and an explicit choice of worker. The worker reads WAV on stdin,
+writes a ZIP on stdout and logs to stderr. Specscope checks the ZIP signature and never unpacks it.
+It refuses to overwrite an existing archive.
+
+```sh
+# Local worker with Demucs and htdemucs weights available to its Python environment
+specscope stems take.wav --worker ./examples/specscope-separate -o local.zip
+
+# Sends the entire WAV to this SSH host, which must have specscope-separate on PATH
+specscope stems take.wav --ssh spark -o remote.zip
+```
+
+Use a trusted worker and host. SSH uses batch mode and the fixed command `specscope-separate`.
+The example uses a temporary directory on the worker, runs Demucs and returns bass, drums, vocals
+and other. Demucs may download weights on first use. Neither Python nor a separator is required
+for the other commands. No worker is installed automatically.
 
 ## How
 

@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Optional specscope-separate worker for a machine with Demucs and its model installed."""
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="specscope-") as root:
+        path = Path(root) / "clip.wav"
+        with path.open("wb") as target:
+            shutil.copyfileobj(sys.stdin.buffer, target)
+        subprocess.run(
+            [sys.executable, "-m", "demucs", "-n", "htdemucs", "-o", root, str(path)],
+            stdout=sys.stderr,
+            check=True,
+        )
+        with zipfile.ZipFile(sys.stdout.buffer, "w") as archive:
+            for name in ("bass.wav", "drums.wav", "vocals.wav", "other.wav"):
+                archive.write(Path(root) / "htdemucs" / "clip" / name, name)
+
+
+if __name__ == "__main__":
+    main()

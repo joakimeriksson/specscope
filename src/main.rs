@@ -2,11 +2,13 @@
 //! Every command prints a readable summary; --json writes the numbers for scripts and CI.
 
 mod audio;
+mod comparison;
 mod features;
 mod midi;
 mod notes;
 mod pitch;
 mod render;
+mod stems;
 mod stft;
 mod views;
 
@@ -70,6 +72,22 @@ struct RawFmt {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Estimate B's delay and clock drift relative to A from shared attacks
+    Align(comparison::Align),
+    /// Compare chord, bass, pitch classes and change times on a shared grid
+    Compare(comparison::Compare),
+    /// Write a local A/B listening page with aligned passage loops
+    Review {
+        #[command(flatten)]
+        pair: comparison::Compare,
+        /// New directory for the page and its two audio files
+        #[arg(short, long)]
+        out: PathBuf,
+    },
+    /// Compare the harmonics and envelopes of two isolated tones
+    Timbre(comparison::Timbre),
+    /// Run an explicitly selected local or SSH stem separator
+    Stems(stems::Stems),
     /// spectrograms of one or more inputs, stacked (same width; each on its own loudest point unless --top)
     Spec {
         inputs: Vec<String>,
@@ -318,6 +336,11 @@ fn opts(v: &View, a: &Audio) -> views::Opts {
 
 fn main() -> Result<()> {
     match Cli::parse().cmd {
+        Cmd::Align(args) => comparison::align(args)?,
+        Cmd::Compare(args) => comparison::compare(args, None)?,
+        Cmd::Review { pair, out } => comparison::compare(pair, Some(out))?,
+        Cmd::Timbre(args) => comparison::timbre(args)?,
+        Cmd::Stems(args) => stems::run(args)?,
         Cmd::Spec { inputs, out, title, view, raw } => {
             if inputs.is_empty() {
                 bail!("no inputs");
