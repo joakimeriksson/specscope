@@ -28,6 +28,7 @@ specscope map song.wav --bpm auto -o map.png   # its sections, bar by bar
 | Question | Command |
 | --- | --- |
 | Which notes, drums and chords are in this song? | `specscope song song.wav -o out --worker examples/specscope-separate` |
+| Can I have these chords as MIDI? | `specscope part keys.wav --kind chords --midi keys.mid --bpm 120` |
 | Where are the drops, breaks and stops? | `specscope map song.wav --bpm auto -o map.png` |
 | What are the tempo, key and chords? | `specscope tempo song.wav`, `key song.wav`, `chords song.wav --bpm auto` |
 | Does my version play the same rhythm as the original? | `specscope steps original.wav mine.wav --bpm 120 -o steps.png` |
@@ -48,6 +49,7 @@ Add `:30:45` to a file name to look at second 30 to 45 only: `song.wav:30:45`.
 - **[Compare two recordings](docs/compare.md)**: from a reference to a render that grooves the same
 - **[Check a recording](docs/analyze.md)**: timing, latency and signs of effects
 - **[All commands](docs/commands.md)**: every command, the file formats, and how it works inside
+- **[What is new](CHANGELOG.md)**
 
 ## Good to know
 
