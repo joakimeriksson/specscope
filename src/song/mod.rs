@@ -1,7 +1,9 @@
 //! A whole song taken apart: its instruments, and what each of them plays.
 
+mod archive;
 pub mod drums;
 pub mod voice;
+pub mod whole;
 
 use crate::{midi, notes::Note, open, write_json, RawFmt};
 use anyhow::Result;
