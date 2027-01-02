@@ -71,3 +71,12 @@ pixel column the max of its frames, so transients stay visible in long files); s
 autocorrelation plus a whole-track fold for tempo; YIN for pitch; KL-divergence NMF with fixed templates for
 notes, after Fitzgerald's median-filter HPSS. The pictures are PNGs with a built-in bitmap font: no plotting
 library.
+
+**Chords** in `song` and `part --kind chords` are read by [Basic Pitch](https://github.com/spotify/basic-pitch), a small
+neural network by Spotify, computed in plain Rust (`src/song/chords.rs`): a bank of pitch filters over nine octaves, six
+convolutions, and rules that turn what sounds into notes. Its weights, 143 KB, are in the program, so nothing is
+downloaded. `tools/basic_pitch_weights.py` shows how they were taken from the original file, and a test compares the
+network with the original's own numbers.
+
+**Drums** are what rises in each of six bands, and how long the top rings. A kick's low end is waited for 65 ms, as it can
+come well after the click.

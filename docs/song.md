@@ -73,6 +73,8 @@ and the bar's first beat were right in those and in three more. **Expect less fr
 
 What it gets wrong:
 
+- Demucs splits a little differently each time, so two runs on one song can differ by ten notes or so. To repeat a reading
+  exactly, give the first run's directory with `--stems`.
 - A note struck again at the same pitch without a dip in level is heard as one; several notes at once in `bass` are not.
 - Two instruments in one range can end up in one track: a lead as low as the bass goes to the bass.
 - Toms, rims and bells are taken for the drum nearest to them; a closed hat under an open one is not heard.
