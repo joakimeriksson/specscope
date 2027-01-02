@@ -68,7 +68,11 @@ pub fn hits(x: &[f32], rate: u32) -> Vec<Hit> {
     let n = e[0].len();
     let top: Vec<f64> = e.iter().map(|b| quantile(b, 0.99)).collect();
     let (ahead, back, gap) = (frames(0.04), frames(0.026), frames(0.009));
-    let peak = |b: usize, i: usize| e[b][i..(i + ahead).min(n)].iter().copied().fold(-200.0, f64::max);
+    // (a kick's low end can come well after its click)
+    let slow = frames(0.065);
+    let peak = |b: usize, i: usize| {
+        e[b][i..(i + if b == SUB { slow } else { ahead }).min(n)].iter().copied().fold(-200.0, f64::max)
+    };
     // from the loudest just before; clear of the window's own reach
     let rise = |b: usize, i: usize| {
         peak(b, i) - e[b][i.saturating_sub(back)..i.saturating_sub(gap).max(1)].iter().copied().fold(-100.0, f64::max)
@@ -95,6 +99,7 @@ pub fn hits(x: &[f32], rate: u32) -> Vec<Hit> {
         }
     }
     let mut out = vec![];
+    let mut kicked = None;
     for (k, &(i, _)) in on.iter().enumerate() {
         let i = i.saturating_sub(2);
         let lev: Vec<f64> = (0..6).map(|b| peak(b, i) - top[b]).collect();
@@ -111,7 +116,9 @@ pub fn hits(x: &[f32], rate: u32) -> Vec<Hit> {
             out.push(Hit { start, drum, midi: drum.key(), velocity });
         };
         let kick = up[SUB] > 12.0 && lev[SUB] > -12.0;
-        if kick {
+        let again = kicked.is_some_and(|q| i - q < slow);
+        if kick && !again {
+            kicked = Some(i);
             add(Drum::Kick, lev[SUB]);
         }
         let snare = up[MID] > 9.0
@@ -135,4 +142,34 @@ pub fn hits(x: &[f32], rate: u32) -> Vec<Hit> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// a kick whose low end swells after its click is one kick, in the click's place
+    #[test]
+    fn a_slow_kick_is_one_kick() {
+        let rate = 44100;
+        let mut x = vec![0f32; rate * 4];
+        let mut seed = 1u32;
+        for beat in 0..8 {
+            let from = rate / 4 + beat * rate * 2 / 5;
+            for i in 0..rate / 4 {
+                let t = i as f32 / rate as f32;
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let noise = seed as f32 / 2f32.powi(31) - 1.0;
+                let swell = ((t - 0.022) / 0.015).clamp(0.0, 1.0) * (-t / 0.09).exp();
+                x[from + i] =
+                    0.12 * noise * (-t / 0.004).exp() + 0.8 * swell * (std::f32::consts::TAU * 50.0 * t).sin();
+            }
+        }
+        let kicks: Vec<f64> =
+            hits(&x, rate as u32).into_iter().filter(|h| h.drum == Drum::Kick).map(|h| h.start).collect();
+        assert_eq!(kicks.len(), 8, "{kicks:?}");
+        for (i, t) in kicks.iter().enumerate() {
+            assert!((t - 0.25 - i as f64 * 0.4).abs() < 0.03, "{kicks:?}");
+        }
+    }
 }

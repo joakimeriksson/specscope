@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
 # requires-python = ">=3.11,<3.12"
-# dependencies = ["basic-pitch"]
+# dependencies = ["basic-pitch==0.4.0", "setuptools<81"]  # (Basic Pitch still needs its pkg_resources)
 # ///
 """specscope-notes: a WAV on stdin, its notes on stdout as JSON: [{"start", "end", "midi", "amp"}], seconds and 0..1.
 

@@ -66,11 +66,11 @@ D   kick       x...x...x...x...    A   A1^ A1 A2 - G#2/ - . .
 | --- | --- | --- |
 | splitting | Demucs, a neural network | |
 | `bass`, `vocals` | pitch (YIN), cut at real attacks; the instrument's tuning is taken out first | bass 0.78–0.87 |
-| `drums` | what rises in each of six bands, and how long the top rings | kick 0.74–0.98, snare 0.65–0.98, closed hat 0.48–0.91, open hat 0.91–0.97 |
+| `drums` | what rises in each of six bands, and how long the top rings | kick 0.98–1.00, snare 0.69–0.99, closed hat 0.48–0.91, open hat 0.91–0.97 |
 | `other` | Basic Pitch, a small neural network; harmonic templates without `--notes-worker` | chords 0.85; leads 0.46–0.52 |
 
-1.00 is perfect. Measured after the split on four songs by one FM-1 synthesizer, whose own notes are the answer; the
-tempo and the bar's first beat were right in all four. **Expect less from other music.** Chords were measured on one song.
+1.00 is perfect. Measured after the split on four songs by one FM-1 synthesizer, whose own notes are the answer. The tempo
+and the bar's first beat were right in those and in three more. **Expect less from other music.** Chords were measured on one song.
 
 What it gets wrong:
 
@@ -93,6 +93,37 @@ specscope part drums.wav --kind drums --json drums.json
 
 It reads one voice at a time, or drums, and is still experimental. For several notes at once there is `notes`, see
 [all commands](commands.md#music).
+
+## Another splitter
+
+`examples/specscope-separate-subroformer` uses [SubRoFormer](https://github.com/ArchiMickey/SubRoformer), which is newer
+and scores higher than Demucs on recorded bands:
+
+```sh
+specscope song track.wav -o track --worker examples/specscope-separate-subroformer --notes-worker examples/specscope-notes
+```
+
+It is some nine times slower on a Mac. On the four synthesizer songs (SDR in dB, higher is better) it split the drums
+better in three, and the bass worse in two: a TB-303 is no bass guitar, and it put much of it in `other`.
+
+| Song | Drums: Demucs | Drums: SubRoFormer | Bass: Demucs | Bass: SubRoFormer |
+| --- | --- | --- | --- | --- |
+| ACID FUNK | **14.3** | 5.4 | **12.0** | 0.9 |
+| SVEP | 18.3 | **19.8** | **18.7** | 10.6 |
+| ACID | 16.9 | **23.8** | 18.3 | **18.9** |
+| BREAKER | 13.1 | **16.3** | −3.1 | **−0.6** |
+
+So start with Demucs for electronic music, and try this one when a band's drums or bass come out poorly.
+
+## Tried, and not used
+
+On the same songs, specscope's own rules did better than these networks. They may do better on other music.
+
+| Network | For | What happened |
+| --- | --- | --- |
+| [ADT_STR](https://github.com/pier-maker92/ADT_STR) | drums | 0.24–0.72 of all hits right after the split, against 0.79–0.89 here; open hats were missed |
+| [Beat This!](https://github.com/CPJKU/beat_this) | beats and bars | missed beats or bars in four of seven songs, against none here |
+| [SwiftF0](https://github.com/lars76/swift-f0) | pitch | no better on a bass or a lead; often an octave off on the lowest notes |
 
 ## Workers
 
