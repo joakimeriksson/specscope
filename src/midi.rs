@@ -1,7 +1,7 @@
-//! A type-0 standard MIDI file from notes (seconds), at a tempo; optionally on a grid.
+//! Standard MIDI files: written from notes (seconds) at a tempo, optionally on a grid; and their note starts read.
 
 use crate::notes::Note;
-use anyhow::Result;
+use anyhow::{bail, ensure, Context, Result};
 use std::path::Path;
 
 fn vlq(mut n: u32, out: &mut Vec<u8>) {
@@ -56,4 +56,149 @@ pub fn write(path: &Path, notes: &[Note], bpm: f64, channel: u8, grid: u32) -> R
     f.extend(trk);
     std::fs::write(path, f)?;
     Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NoteOn {
+    /// seconds from the file's start, by its tempo changes
+    pub time: f64,
+    /// 0..15
+    pub channel: u8,
+    pub key: u8,
+}
+
+/// the next `n` bytes, and on past them
+fn take<'a>(b: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
+    ensure!(b.len() >= n, "the MIDI file ends too early");
+    let (a, rest) = b.split_at(n);
+    *b = rest;
+    Ok(a)
+}
+
+fn number(b: &mut &[u8]) -> Result<u32> {
+    let mut v = 0;
+    for _ in 0..4 {
+        let c = take(b, 1)?[0];
+        v = v << 7 | (c & 0x7F) as u32;
+        if c & 0x80 == 0 {
+            return Ok(v);
+        }
+    }
+    bail!("a MIDI number of more than four bytes")
+}
+
+/// every note's start in a type 0 or 1 file, in order of time
+pub fn read_onsets(path: &Path) -> Result<Vec<NoteOn>> {
+    let b = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    parse_onsets(&b).with_context(|| format!("reading {}", path.display()))
+}
+
+fn parse_onsets(b: &[u8]) -> Result<Vec<NoteOn>> {
+    let mut b = b;
+    ensure!(take(&mut b, 4)? == b"MThd", "not a standard MIDI file");
+    let n = u32::from_be_bytes(take(&mut b, 4)?.try_into()?) as usize;
+    let h = take(&mut b, n)?;
+    ensure!(h.len() >= 6, "a short MIDI header");
+    ensure!(h[1] < 2, "a type 2 MIDI file (independent patterns) has no single timeline");
+    let division = u16::from_be_bytes([h[4], h[5]]);
+    let mut notes: Vec<(u64, u8, u8)> = vec![];
+    let mut tempos: Vec<(u64, f64)> = vec![];
+    while b.len() >= 8 {
+        let id = take(&mut b, 4)?;
+        let n = u32::from_be_bytes(take(&mut b, 4)?.try_into()?) as usize;
+        let mut t = take(&mut b, n)?;
+        if id != b"MTrk" {
+            continue;
+        }
+        let (mut tick, mut status) = (0u64, 0u8);
+        while !t.is_empty() {
+            tick += number(&mut t)? as u64;
+            if t.first().is_some_and(|c| c & 0x80 != 0) {
+                status = take(&mut t, 1)?[0];
+            }
+            match status {
+                0xFF => {
+                    let kind = take(&mut t, 1)?[0];
+                    let n = number(&mut t)? as usize;
+                    let d = take(&mut t, n)?;
+                    if kind == 0x51 && n == 3 {
+                        tempos.push((tick, u32::from_be_bytes([0, d[0], d[1], d[2]]) as f64 / 1e6));
+                    }
+                    status = 0; // (running status does not go on past it)
+                }
+                0xF0 | 0xF7 => {
+                    let n = number(&mut t)? as usize;
+                    take(&mut t, n)?;
+                    status = 0;
+                }
+                0x80..=0xEF => {
+                    let d = take(&mut t, if matches!(status >> 4, 0xC | 0xD) { 1 } else { 2 })?;
+                    if status >> 4 == 9 && d[1] > 0 {
+                        notes.push((tick, status & 15, d[0]));
+                    }
+                }
+                _ => bail!("a broken MIDI event (status {status:#04x})"),
+            }
+        }
+    }
+    notes.sort();
+    tempos.sort_by_key(|t| t.0);
+    if division & 0x8000 != 0 {
+        // frames a second and ticks a frame: no tempo in it
+        let fps = match (division >> 8) as i8 {
+            -29 => 30000.0 / 1001.0,
+            f => -(f as f64),
+        };
+        let per_s = fps * (division & 0xFF) as f64;
+        ensure!(per_s > 0.0, "a MIDI file without ticks");
+        return Ok(notes.iter().map(|&(t, channel, key)| NoteOn { time: t as f64 / per_s, channel, key }).collect());
+    }
+    ensure!(division > 0, "a MIDI file without ticks");
+    let (mut at, mut time, mut beat, mut k) = (0u64, 0f64, 0.5f64, 0);
+    let mut out = vec![];
+    for (tick, channel, key) in notes {
+        while k < tempos.len() && tempos[k].0 <= tick {
+            time += (tempos[k].0 - at) as f64 * beat / division as f64;
+            (at, beat) = tempos[k];
+            k += 1;
+        }
+        out.push(NoteOn { time: time + (tick - at) as f64 * beat / division as f64, channel, key });
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(division: u16, track: &[u8]) -> Vec<u8> {
+        let mut f = b"MThd\0\0\0\x06\0\0\0\x01".to_vec();
+        f.extend(division.to_be_bytes());
+        f.extend(b"MTrk");
+        f.extend((track.len() as u32).to_be_bytes());
+        f.extend(track);
+        f
+    }
+
+    #[test]
+    fn note_starts_follow_tempo_changes_and_running_status() {
+        // 120 BPM: a note at 0, its end (velocity 0) a beat later; there the tempo halves; a note a beat after that
+        let t =
+            [0, 0x90, 60, 100, 0x60, 60, 0, 0, 0xFF, 0x51, 3, 0x0F, 0x42, 0x40, 0x60, 0x91, 62, 90, 0, 0xFF, 0x2F, 0];
+        let n = parse_onsets(&file(96, &t)).unwrap();
+        assert_eq!(n.len(), 2);
+        assert_eq!((n[0].time, n[0].channel, n[0].key), (0.0, 0, 60));
+        assert!((n[1].time - 1.5).abs() < 1e-9, "{}", n[1].time);
+        assert_eq!(n[1].channel, 1);
+    }
+
+    #[test]
+    fn a_broken_file_is_an_error() {
+        let whole = file(96, &[0, 0x90, 60, 100]);
+        for n in 0..whole.len() {
+            assert!(parse_onsets(&whole[..n]).map_or(true, |v| v.is_empty()), "cut at {n}");
+        }
+        assert!(parse_onsets(&file(0, &[0, 0x90, 60, 100])).is_err());
+        assert!(parse_onsets(&file(96, &[0, 60, 100])).is_err());
+    }
 }

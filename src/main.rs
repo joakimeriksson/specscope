@@ -3,6 +3,7 @@
 
 mod audio;
 mod comparison;
+mod diagnostics;
 mod features;
 mod midi;
 mod notes;
@@ -72,6 +73,8 @@ struct RawFmt {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Diagnose a recording: onsets against the beat, latency and jitter against MIDI or a click, signs of effects
+    Analyze(diagnostics::Analyze),
     /// Estimate B's delay and clock drift relative to A from shared attacks
     Align(comparison::Align),
     /// Compare chord, bass, pitch classes and change times on a shared grid
@@ -336,6 +339,7 @@ fn opts(v: &View, a: &Audio) -> views::Opts {
 
 fn main() -> Result<()> {
     match Cli::parse().cmd {
+        Cmd::Analyze(args) => diagnostics::run(args)?,
         Cmd::Align(args) => comparison::align(args)?,
         Cmd::Compare(args) => comparison::compare(args, None)?,
         Cmd::Review { pair, out } => comparison::compare(pair, Some(out))?,
