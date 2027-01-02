@@ -23,17 +23,19 @@ pub struct Part {
     input: String,
     #[arg(long, value_enum, default_value = "voice")]
     kind: Kind,
-    /// the voice's lowest and highest pitch, Hz
+    /// The voice's lowest pitch, Hz
     #[arg(long, default_value_t = 38.0)]
     fmin: f64,
+    /// The voice's highest pitch, Hz
     #[arg(long, default_value_t = 1000.0)]
     fmax: f64,
+    /// The notes as JSON
     #[arg(long)]
     json: Option<PathBuf>,
-    /// a standard MIDI file of the notes
+    /// The notes as a standard MIDI file
     #[arg(long)]
     midi: Option<PathBuf>,
-    /// the MIDI file's tempo
+    /// The MIDI file's tempo
     #[arg(long, default_value_t = 120.0)]
     bpm: f64,
     #[command(flatten)]

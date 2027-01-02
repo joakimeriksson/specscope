@@ -69,7 +69,7 @@ for (const p of r.parts) {
   const s = el('section', null, id('parts')); el('h2', p.name, s);
   row(s, p.bars.map(b => b === null ? '-' : p.patterns[b].label));
   const often = [...p.patterns].sort((a, b) => b.times - a.times);
-  el('pre', often.slice(0, 6).map(q => q.steps.map((l, i) => (i ? '' : q.label).padEnd(4) + l + (i ? '' : `    ${q.times} bars, first in ${q.first_bar}`)).join('\n')).join('\n\n'), s);
+  el('pre', often.slice(0, 6).map(q => q.steps.map((l, i) => (i ? '' : q.label).padEnd(4) + l + (i ? '' : `    ${q.times} ${q.times === 1 ? 'bar, in' : 'bars, first in'} ${q.first_bar}`)).join('\n')).join('\n\n'), s);
 }
 function show() { id('play').textContent = playing ? 'Pause' : 'Play'; keys.forEach((b, i) => b.setAttribute('aria-pressed', i === on)); }
 let last = -1;

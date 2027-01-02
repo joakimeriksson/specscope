@@ -532,7 +532,8 @@ fn summary(r: &Report) -> String {
     );
     for c in &r.sections {
         let who = if c.playing.is_empty() { "silence".into() } else { c.playing.join(" + ") };
-        let _ = writeln!(s, "  bar {:3}, {:2} bars  {who}", c.first_bar, c.bars);
+        let _ =
+            writeln!(s, "  bar {:3}, {:2} {}  {who}", c.first_bar, c.bars, if c.bars == 1 { "bar " } else { "bars" });
     }
     for p in &r.parts {
         let _ = writeln!(s, "{}: {} notes, {} patterns\n  {}", p.name, p.notes.len(), p.patterns.len(), order(p));
