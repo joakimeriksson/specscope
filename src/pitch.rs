@@ -48,10 +48,9 @@ pub fn yin(x: &[f32], rate: u32, fmin: f64, fmax: f64, hop: usize, threshold: f6
             let mut tau = 0;
             for t in tau_min..tau_max {
                 if cm[t] < threshold {
-                    let mut t = t;
-                    while t + 1 < tau_max && cm[t + 1] < cm[t] {
-                        t += 1;
-                    }
+                    // the deepest dip near there: a resonance puts smaller ones on the way down to it
+                    let end = (t + t / 5 + 2).min(tau_max);
+                    let t = (t..end).min_by(|&a, &b| cm[a].total_cmp(&cm[b])).unwrap_or(t);
                     tau = t;
                     break;
                 }

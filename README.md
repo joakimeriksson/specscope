@@ -18,7 +18,7 @@ An `INPUT` is `FILE` or `FILE:START:END` (seconds, either may be empty): WAV (16
 
 | Command | What |
 | --- | --- |
-| `spec INPUT... -o out.png` | Log-frequency spectrograms, stacked at one width; each panel scaled to its own loudest point (level-free), or `--top` dBFS for all. `--bpm N\|auto` draws bar lines and bar numbers. |
+| `spec INPUT... -o out.png` | Log-frequency spectrograms, stacked at one width; each panel scaled to its own loudest point (level-free), or `--top` dBFS for all. `--bpm N\|auto` draws bar lines and bar numbers; `--downbeat` once for each input (seconds in its file) when they start at different points. |
 | `ab A B -o out.png` | A, B and their difference (B − A, dB: red louder, blue quieter), and each band's share in A and B. |
 | `map INPUT --bpm auto -o map.png` | A whole track bar by bar: low / mid / high / width / kick lanes under the spectrogram, and sections labelled `drop`, `beat`, `break`, `lowcut` (stop-gaps: the low end cut while the rest plays), `silence`, `quiet`. `--units` prints every bar. |
 
@@ -112,6 +112,34 @@ Repetition can give multiple plausible matches. If you already trimmed the count
 shorter than one subdivision. For a known delay use `--offset-ms 120` or `--offset-ms=-120` with
 compare or review to bypass the fit. Large tempo changes or rearrangements need separate clips.
 
+**steps** is the check to run first when a render should play what the reference plays. It lays each recording on its
+own grid (`--bpm`, `--bpm-b`, `--downbeat`, `--downbeat-b`) and compares every sixteenth in every band:
+
+```sh
+specscope steps ref.wav render.wav --bpm 140 --downbeat 1.616 --patterns -o steps.png --json steps.json
+specscope steps ref-bass.wav render-bass.wav --bpm 140 --downbeat 1.616 --notes 30,260
+```
+
+It counts hits both play (score 1: the same pattern), **holes** (A sounds and B is silent) and **spills** (the
+reverse), and names the worst bars. Levels are taken against each clip's loudness, so gain does not matter.
+`--notes LO,HI` compares the strongest note of each step: run it on separated stems, where it finds a part an octave
+off. In a full mix the kick or the bass hides the other notes. `--patterns` prints bars that differ: `X` a hit, `=` held,
+`.` silent. The picture has a bar a row and a step a column: A, B, and B - A (red: B louder). Two mixes can share an
+average spectrum and still play different rhythms; `stats` and `ab` do not show that, this does.
+
+**line** reads one voice note by note, where `steps` only sees levels on a grid. Use it on a stem with a bass line or a
+riff when a render has the right notes and still does not groove:
+
+```sh
+specscope line ref-bass.wav render-bass.wav --bpm 110.085 --cycle 4 -o line.png --json line.json
+```
+
+It prints the riff that comes back every `--cycle` bars: each note's step, how late it is, pitch, real length, level, how
+open the filter is at four points of the note, and how many times it opens inside the note (`wah at 0.1 2.2`: twice). With a second recording
+it says how many of A's **gaps** B keeps, how long B's notes are against A's, how many are in another octave, and whether
+the filters move together. The picture has a piano roll for each, coloured by how open the filter is. A voice with a loud
+octave under it can be read in either octave; stems that leak (kicks in the bass) add notes. `--notes` lists every bar.
+
 **compare** reports complete overlapping beats. Each row gives the chord, strongest low and upper
 spectral peaks (C1–G#3 and A3–C6), and distance between normalized pitch-class profiles
 (0 identical, 1 disjoint). Peaks can be overtones. JSON also contains the 12 pitch-class weights
@@ -160,3 +188,23 @@ library.
 ## License
 
 MIT
+
+## GUNGA comparison workflow
+
+Use the chosen ACE recording and the raw emulator render. Compare the same eight bars, then repeat on a different section. Keep the two original files and record the bar numbers, downbeats in seconds and BPM of each. Start with the map and listen before adjusting anything. Compare the separated drums and bass with native solos. A separated stem can contain other parts.
+
+```sh
+specscope analyze render.wav --json timing.json
+specscope steps drums-a.wav drums-b.wav --bpm 152 --first-bar 9 --patterns -o grid.png
+specscope pocket drums-a.wav drums-b.wav --bpm 152 --first-bar 9 --json strikes.json
+specscope part drums-a.wav --kind drums --json drums.json
+specscope part bass-a.wav --kind voice --fmin 32 --fmax 260 --json bass.json
+specscope line bass-a.wav bass-b.wav --bpm 152 --first-bar 9 --cycle 4 -o bass.png
+specscope review drums-a.wav drums-b.wav --bpm 152 --offset-ms 0 -o drum-loops
+```
+
+**part** is experimental. It detects one voice or classifies drum transients. **pocket** pairs strikes of the same class once each, nearest first, within 45 ms by default. Use drum stems at 32 kHz or higher, preferably 44.1 or 48 kHz. Set --downbeat and --downbeat-b relative to each selected clip, and --bpm-b if necessary. Timing uses A's clock over the common duration, allowing 15 ms of pickup. Bar and step identify the nearest sixteenth in 4/4, numbered from one. The JSON lists the largest absolute timing differences first. Positive lateness means B trails A. Unmatched times are in milliseconds from the downbeat. Check those against the grid before changing the sequencer.
+
+Hold measures from the detected start to a sustained 6 dB drop after the initial peak. Fall measures the next 12 dB drop. The measurement uses three consecutive frames below each threshold, a 1024-sample Hann window, a 128-sample hop and at most 500 ms or the next strike in the same frequency region. At 44.1 kHz each frame advances about 2.9 ms. These are acoustic estimates. Overlap, leakage and window smoothing affect them. Missing crossings stay null. Hold and fall columns give paired median B minus A in real milliseconds. A negative hold and positive fall suggest trying a longer hold and faster release. Check the sample counts, listen to individual hits and change one parameter at a time. Snare and clap share a class. A hat can switch classes when its length changes.
+
+Recheck bass starts, gaps, octave and filter motion separately. Audition suspected octave differences against the isolated voice and score. Use fixed-grid loops for groove and gain-matched spectrograms for tone. Retain the previous bank until a listener accepts the change.

@@ -3,10 +3,10 @@
 
 mod effects;
 pub mod report;
-mod stats;
+pub mod stats;
 #[cfg(test)]
 mod tests;
-mod timing;
+pub mod timing;
 
 use crate::audio::Audio;
 use crate::{features, midi, stft};

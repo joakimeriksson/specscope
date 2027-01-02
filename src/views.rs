@@ -141,13 +141,21 @@ pub fn stack(panels: Vec<Canvas>) -> Canvas {
 }
 
 /// A, B (each on its own loudest point unless an absolute top is given) and B - A in dB
-pub fn ab(a: &Audio, a_start: f64, b: &Audio, b_start: f64, o: &Opts, ta: &str, tb: &str) -> (Canvas, AbStats) {
+pub fn ab(
+    a: &Audio,
+    a_start: f64,
+    b: &Audio,
+    b_start: f64,
+    (o, ob): (&Opts, &Opts),
+    ta: &str,
+    tb: &str,
+) -> (Canvas, AbStats) {
     // both on A's duration: the time axes line up
     let secs = a.seconds().min(b.seconds());
     let a2 = a.slice(0.0, Some(secs));
     let b2 = b.slice(0.0, Some(secs));
     let (pa, ga) = panel(&a2, a_start, o, ta);
-    let (pb, gb) = panel(&b2, b_start, o, tb);
+    let (pb, gb) = panel(&b2, b_start, ob, tb);
     let top_a = ga.iter().flat_map(|r| r.iter()).copied().fold(f32::MIN, f32::max);
     let top_b = gb.iter().flat_map(|r| r.iter()).copied().fold(f32::MIN, f32::max);
     let mut d = Canvas::new(o.width, o.height + BOTTOM, [0, 0, 0]);

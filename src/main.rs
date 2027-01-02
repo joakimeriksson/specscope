@@ -5,11 +5,15 @@ mod audio;
 mod comparison;
 mod diagnostics;
 mod features;
+mod line;
 mod midi;
 mod notes;
 mod pitch;
+mod pocket;
 mod render;
+mod song;
 mod stems;
+mod steps;
 mod stft;
 mod views;
 
@@ -54,9 +58,10 @@ struct View {
     /// bar lines and bar numbers at this tempo ("auto": detect it)
     #[arg(long)]
     bpm: Option<String>,
-    /// the first downbeat, seconds (default: detected with --bpm auto, else 0)
-    #[arg(long)]
-    downbeat: Option<f64>,
+    /// the first downbeat, seconds in the file (default: detected with --bpm auto, else 0). Once for each input of
+    /// `spec` and `ab` when they start at different points; the last one goes for the rest
+    #[arg(long, allow_hyphen_values = true)]
+    downbeat: Vec<f64>,
     #[arg(long, default_value_t = 4)]
     beats_per_bar: u32,
 }
@@ -73,12 +78,20 @@ struct RawFmt {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Compare matched drum strikes, timing, sustain and cutoff on two separate grids
+    Pocket(pocket::Pocket),
     /// Diagnose a recording: onsets against the beat, latency and jitter against MIDI or a click, signs of effects
     Analyze(diagnostics::Analyze),
+    /// One instrument's notes, from a track it has to itself: a single voice, or drums
+    Part(song::Part),
     /// Estimate B's delay and clock drift relative to A from shared attacks
     Align(comparison::Align),
     /// Compare chord, bass, pitch classes and change times on a shared grid
     Compare(comparison::Compare),
+    /// A and B step by step on their own grids: hits, holes, spills and levels in each band, and a stem's notes
+    Steps(steps::Steps),
+    /// One voice note by note: start, length, pitch, gaps, how its filter moves, its riff; and B against it
+    Line(line::Line),
     /// Write a local A/B listening page with aligned passage loops
     Review {
         #[command(flatten)]
@@ -321,8 +334,9 @@ fn resolve_bpm(s: Option<&str>, downbeat: Option<f64>, a: &Audio) -> (Option<f64
     }
 }
 
-fn opts(v: &View, a: &Audio) -> views::Opts {
-    let (bpm, downbeat) = resolve_bpm(v.bpm.as_deref(), v.downbeat, a);
+fn opts(v: &View, a: &Audio, input: usize) -> views::Opts {
+    let downbeat = v.downbeat.get(input).or(v.downbeat.last()).copied();
+    let (bpm, downbeat) = resolve_bpm(v.bpm.as_deref(), downbeat, a);
     views::Opts {
         width: v.width.max(views::LEFT + 100),
         height: v.height,
@@ -339,10 +353,14 @@ fn opts(v: &View, a: &Audio) -> views::Opts {
 
 fn main() -> Result<()> {
     match Cli::parse().cmd {
+        Cmd::Pocket(a) => pocket::run(a)?,
         Cmd::Analyze(args) => diagnostics::run(args)?,
+        Cmd::Part(a) => song::part(a)?,
         Cmd::Align(args) => comparison::align(args)?,
         Cmd::Compare(args) => comparison::compare(args, None)?,
         Cmd::Review { pair, out } => comparison::compare(pair, Some(out))?,
+        Cmd::Steps(args) => steps::run(args)?,
+        Cmd::Line(args) => line::run(args)?,
         Cmd::Timbre(args) => comparison::timbre(args)?,
         Cmd::Stems(args) => stems::run(args)?,
         Cmd::Spec { inputs, out, title, view, raw } => {
@@ -352,8 +370,7 @@ fn main() -> Result<()> {
             let mut panels = vec![];
             for (i, inp) in inputs.iter().enumerate() {
                 let (a, start, label) = open(inp, &raw)?;
-                let o = opts(&view, &a);
-                let o = views::Opts { downbeat: o.downbeat, ..o };
+                let o = opts(&view, &a, i);
                 panels.push(views::panel(&a, start, &o, title.get(i).map_or(label.as_str(), |s| s.as_str())).0);
             }
             views::stack(panels).save(&out)?;
@@ -362,8 +379,9 @@ fn main() -> Result<()> {
         Cmd::Ab { a, b, out, json, view, raw } => {
             let (aa, sa, la) = open(&a, &raw)?;
             let (bb, sb, lb) = open(&b, &raw)?;
-            let o = opts(&view, &aa);
-            let (cv, st) = views::ab(&aa, sa, &bb, sb, &o, &la, &lb);
+            let o = opts(&view, &aa, 0);
+            let ob = opts(&view, &bb, 1);
+            let (cv, st) = views::ab(&aa, sa, &bb, sb, (&o, &ob), &la, &lb);
             cv.save(&out)?;
             println!("difference image RMS {:.1} dB (0: the same)", st.rms_diff_db);
             println!("{:>13}  {:>7} {:>7} {:>7}", "band Hz", "A dB", "B dB", "B-A");
@@ -375,7 +393,7 @@ fn main() -> Result<()> {
         }
         Cmd::Map { input, out, json, units, view, raw } => {
             let (a, _, label) = open(&input, &raw)?;
-            let o = opts(&view, &a);
+            let o = opts(&view, &a, 0);
             let m = views::map(&a, &o);
             if units {
                 for u in &m.units {
@@ -531,11 +549,11 @@ fn main() -> Result<()> {
                     top: None,
                     nfft: 8192,
                     bpm: None,
-                    downbeat: None,
+                    downbeat: vec![],
                     beats_per_bar: 4,
                 };
                 let pts: Vec<(f64, f64)> = fr.iter().filter(|f| f.hz > 0.0).map(|f| (f.t + start, f.hz)).collect();
-                views::pitch_over(&a, start, &pts, &opts(&v, &a), &label).save(&p)?;
+                views::pitch_over(&a, start, &pts, &opts(&v, &a, 0), &label).save(&p)?;
                 eprintln!("wrote {}", p.display());
             }
             #[derive(Serialize)]
@@ -711,6 +729,7 @@ fn main() -> Result<()> {
             let v = notes::logspec(&s);
             let h = notes::activations(&v, &t, iters);
             let mut ns = notes::pick(&h, &t, hop as f64 / a.rate as f64, rel, frame_rel, min_len);
+            let start = start + s.frame_time(0); // a frame stands for its middle
             for n in ns.iter_mut() {
                 n.start += start;
                 n.end += start;
@@ -729,7 +748,7 @@ fn main() -> Result<()> {
                 eprintln!("wrote {}", p.display());
             }
             if let Some(p) = out {
-                let o = opts(&view, &a);
+                let o = opts(&view, &a, 0);
                 views::notes_over(&a, start, &ns, &o, &label).save(&p)?;
                 eprintln!("wrote {}", p.display());
             }
