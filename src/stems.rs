@@ -22,9 +22,9 @@ pub struct Stems {
     worker: Option<PathBuf>,
 }
 
-pub fn run(args: Stems) -> Result<()> {
-    hound::WavReader::open(&args.input).context("stems expects a WAV file")?;
-    let mut cmd = if let Some(host) = args.ssh {
+/// a worker on this machine, or `specscope-separate` on an SSH host
+pub fn command(worker: Option<&PathBuf>, ssh: Option<&str>) -> Result<Command> {
+    Ok(if let Some(host) = ssh {
         ensure!(
             !host.is_empty()
                 && !host.starts_with('-')
@@ -32,11 +32,16 @@ pub fn run(args: Stems) -> Result<()> {
             "expected an SSH host alias"
         );
         let mut c = Command::new("ssh");
-        c.args(["-T", "-o", "BatchMode=yes", "--", &host, "specscope-separate"]);
+        c.args(["-T", "-o", "BatchMode=yes", "--", host, "specscope-separate"]);
         c
     } else {
-        Command::new(args.worker.context("select --worker or --ssh")?)
-    };
+        Command::new(worker.context("select --worker or --ssh")?)
+    })
+}
+
+pub fn run(args: Stems) -> Result<()> {
+    hound::WavReader::open(&args.input).context("stems expects a WAV file")?;
+    let mut cmd = command(args.worker.as_ref(), args.ssh.as_deref())?;
     let input = File::open(args.input)?;
     let output = File::create_new(&args.out).context("create new stem archive")?;
     let result = (|| -> Result<()> {

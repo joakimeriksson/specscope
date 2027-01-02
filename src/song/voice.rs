@@ -47,7 +47,7 @@ pub fn notes(x: &[f32], rate: u32, lo: f64, hi: f64) -> Vec<VoiceNote> {
     let mut key: Vec<Option<f64>> = frames
         .iter()
         .zip(&level)
-        .map(|(f, &l)| (f.hz > 0.0 && l > top - 40.0).then(|| features::hz_to_midi(f.hz)))
+        .map(|(f, &l)| (f.hz > 0.0 && l > top - 32.0).then(|| features::hz_to_midi(f.hz)))
         .collect();
     // an instrument a third of a key off is not between two keys all song long: its own tuning first
     let (mut re, mut im) = (0.0, 0.0);

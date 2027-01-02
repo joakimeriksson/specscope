@@ -14,13 +14,14 @@ fn vlq(mut n: u32, out: &mut Vec<u8>) {
     out.extend(b.iter().rev());
 }
 
-/// `grid`: quantise starts and ends to this many divisions a beat (4: sixteenths), 0: none
-pub fn write(path: &Path, notes: &[Note], bpm: f64, channel: u8, grid: u32) -> Result<()> {
-    let tpq = 480u32;
+const TPQ: u32 = 480;
+
+/// one track's events after its opening ones. `grid`: quantise to this many divisions a beat (4: sixteenths), 0: none
+fn track(mut trk: Vec<u8>, notes: &[Note], bpm: f64, channel: u8, grid: u32) -> Vec<u8> {
     let tick = |s: f64| -> u32 {
-        let t = s * bpm / 60.0 * tpq as f64;
+        let t = s * bpm / 60.0 * TPQ as f64;
         if grid > 0 {
-            let g = (tpq / grid) as f64;
+            let g = (TPQ / grid) as f64;
             ((t / g).round() * g) as u32
         } else {
             t.round() as u32
@@ -30,16 +31,13 @@ pub fn write(path: &Path, notes: &[Note], bpm: f64, channel: u8, grid: u32) -> R
     for n in notes {
         let (a, mut b) = (tick(n.start), tick(n.end));
         if b <= a {
-            b = a + if grid > 0 { tpq / grid } else { 30 };
+            b = a + if grid > 0 { TPQ / grid } else { 30 };
         }
         let k = n.midi.clamp(0, 127) as u8;
         ev.push((a, 1, [0x90 | channel, k, n.velocity.max(1)]));
         ev.push((b, 0, [0x80 | channel, k, 0]));
     }
     ev.sort();
-    let mut trk = vec![0x00, 0xFF, 0x51, 0x03];
-    let us = (60_000_000.0 / bpm).round() as u32;
-    trk.extend_from_slice(&us.to_be_bytes()[1..]);
     let mut last = 0;
     for (t, _, m) in ev {
         vlq(t - last, &mut trk);
@@ -47,15 +45,46 @@ pub fn write(path: &Path, notes: &[Note], bpm: f64, channel: u8, grid: u32) -> R
         last = t;
     }
     trk.extend_from_slice(&[0x00, 0xFF, 0x2F, 0x00]);
+    trk
+}
+
+fn tempo(bpm: f64) -> Vec<u8> {
+    let us = (60_000_000.0 / bpm).round() as u32;
+    let mut t = vec![0x00, 0xFF, 0x51, 0x03];
+    t.extend_from_slice(&us.to_be_bytes()[1..]);
+    t
+}
+
+fn file(path: &Path, format: u8, tracks: &[Vec<u8>]) -> Result<()> {
     let mut f = b"MThd".to_vec();
     f.extend_from_slice(&6u32.to_be_bytes());
-    f.extend_from_slice(&[0, 0, 0, 1]);
-    f.extend_from_slice(&(tpq as u16).to_be_bytes());
-    f.extend_from_slice(b"MTrk");
-    f.extend_from_slice(&(trk.len() as u32).to_be_bytes());
-    f.extend(trk);
+    f.extend_from_slice(&[0, format, 0, tracks.len() as u8]);
+    f.extend_from_slice(&(TPQ as u16).to_be_bytes());
+    for t in tracks {
+        f.extend_from_slice(b"MTrk");
+        f.extend_from_slice(&(t.len() as u32).to_be_bytes());
+        f.extend(t);
+    }
     std::fs::write(path, f)?;
     Ok(())
+}
+
+/// `grid`: quantise starts and ends to this many divisions a beat (4: sixteenths), 0: none
+pub fn write(path: &Path, notes: &[Note], bpm: f64, channel: u8, grid: u32) -> Result<()> {
+    file(path, 0, &[track(tempo(bpm), notes, bpm, channel, grid)])
+}
+
+/// a track an instrument, each with its name: (name, channel, notes)
+pub fn write_tracks(path: &Path, tracks: &[(&str, u8, Vec<Note>)], bpm: f64) -> Result<()> {
+    let mut first = tempo(bpm);
+    first.extend_from_slice(&[0x00, 0xFF, 0x2F, 0x00]);
+    let mut all = vec![first];
+    for (name, channel, notes) in tracks {
+        let mut t = vec![0x00, 0xFF, 0x03, name.len() as u8];
+        t.extend_from_slice(name.as_bytes());
+        all.push(track(t, notes, bpm, *channel, 0));
+    }
+    file(path, 1, &all)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

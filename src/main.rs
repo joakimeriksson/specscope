@@ -84,6 +84,8 @@ enum Cmd {
     Analyze(diagnostics::Analyze),
     /// One instrument's notes, from a track it has to itself: a single voice, or drums
     Part(song::Part),
+    /// Take a whole song apart: its instruments, their notes, the bars that repeat, chords and sections, and a page to hear it
+    Song(song::whole::Song),
     /// Estimate B's delay and clock drift relative to A from shared attacks
     Align(comparison::Align),
     /// Compare chord, bass, pitch classes and change times on a shared grid
@@ -356,6 +358,7 @@ fn main() -> Result<()> {
         Cmd::Pocket(a) => pocket::run(a)?,
         Cmd::Analyze(args) => diagnostics::run(args)?,
         Cmd::Part(a) => song::part(a)?,
+        Cmd::Song(args) => song::whole::run(args)?,
         Cmd::Align(args) => comparison::align(args)?,
         Cmd::Compare(args) => comparison::compare(args, None)?,
         Cmd::Review { pair, out } => comparison::compare(pair, Some(out))?,

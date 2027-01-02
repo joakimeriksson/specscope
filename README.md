@@ -158,24 +158,47 @@ for B. Each harmonic level is relative to that clip's loudest partial. JSON incl
 attack difference and up to 16 partial differences in dB (B minus A). Use a short clip starting just
 before the attack. The partial estimator uses at most the first 1,048,576 samples.
 
-## Optional stem worker
-
-`stems` requires a complete WAV and an explicit choice of worker. The worker reads WAV on stdin,
-writes a ZIP on stdout and logs to stderr. Specscope checks the ZIP signature and never unpacks it.
-It refuses to overwrite an existing archive.
+## A whole song, taken apart
 
 ```sh
-# Local worker with Demucs and htdemucs weights available to its Python environment
-specscope stems take.wav --worker ./examples/specscope-separate -o local.zip
-
-# Sends the entire WAV to this SSH host, which must have specscope-separate on PATH
-specscope stems take.wav --ssh spark -o remote.zip
+# on this machine, with the two example programs (uv fetches Demucs and Basic Pitch the first time)
+specscope song track.wav -o track --worker examples/specscope-separate --notes-worker examples/specscope-notes
+# the instruments are already apart: bass.wav, drums.wav, other.wav, vocals.wav in a directory
+specscope song track.wav -o track --stems stems/
+open track/index.html
 ```
 
-Use a trusted worker and host. SSH uses batch mode and the fixed command `specscope-separate`.
-The example uses a temporary directory on the worker, runs Demucs and returns bass, drums, vocals
-and other. Demucs may download weights on first use. Neither Python nor a separator is required
-for the other commands. No worker is installed automatically.
+It writes the instruments as WAVs, `song.json`, `song.mid` (a track an instrument, starting on a bar), `song.png` (each
+instrument's spectrogram with the notes found) and `index.html`: hear one instrument alone, start at any bar, and see
+which bars repeat. Every bar is a pattern of sixteen steps with a letter; a bass line reads
+`A1^ A1 A2 - G#2/ - . .` (`^` an accent, `/` slid into, `-` held, `.` a rest), drums as rows of `x`.
+
+| Part | Read by | Share right, pitch and time (F1) |
+| --- | --- | --- |
+| splitting | Demucs, a neural network | |
+| `bass`, `vocals` | pitch (YIN), cut at real attacks; the instrument's tuning is taken out first | bass 0.78–0.87 |
+| `drums` | what rises in each of six bands, and how long the top rings | kick 0.74–0.98, snare 0.65–0.98, closed hat 0.48–0.91, open hat 0.91–0.97 |
+| `other` | Basic Pitch, a small neural network; harmonic templates without `--notes-worker` | chords 0.85; leads 0.46–0.52 |
+
+Measured on the split instruments of four songs by one FM-1 synthesizer, whose own notes are the answer: expect less from
+other music. All of it is an estimate:
+
+- A note struck again at the same pitch without a dip in level is heard as one; several notes at once in `bass` are not.
+- Two instruments in one range can end up in one track: a lead as low as the bass goes to the bass.
+- Toms, rims and bells are taken for the drum nearest to them; a closed hat under an open one is not heard.
+- Bars are 4/4. Where the one is not clear the report says so: give `--downbeat`, and `--bpm` for the tempo.
+
+## Stem workers
+
+`stems` keeps the worker's ZIP as it is; `song` reads it. A separator takes a WAV on stdin and writes an uncompressed
+ZIP of WAVs on stdout; a notes worker takes a WAV and writes `[{"start", "end", "midi", "amp"}]`. Workers are never run
+unless named, and nothing is overwritten. Use a program and a host you trust: with `--ssh` the whole recording is sent
+there, to the fixed command `specscope-separate` in batch mode. No other command needs Python, a worker or a network.
+
+```sh
+specscope stems track.wav --worker examples/specscope-separate -o stems.zip
+specscope stems track.wav --ssh gpu-host -o stems.zip    # specscope-separate must be on its PATH
+```
 
 ## How
 

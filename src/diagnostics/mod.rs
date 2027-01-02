@@ -68,23 +68,22 @@ impl Default for Options {
     }
 }
 
-/// The whole report for one recording. Nothing here reads or writes a file.
-pub fn analyze(a: &Audio, o: &Options) -> (Timing, Effects, Vec<String>) {
-    let x = a.mono();
-    let mut notes = vec![];
-    let on = timing::onsets(&x, a.rate);
+type Beat = (f64, TempoSource, f64);
+
+/// the tempo, given or estimated, and the onsets' grid at it
+fn beat(x: &[f32], rate: u32, on: &[Onset], o: &Options) -> (Option<Beat>, Option<GridTiming>) {
     // the tempo needs enough beats to find; --bpm takes any length
     let mut tempo = match o.bpm {
         Some(b) => Some((b, TempoSource::Given, 1.0)),
-        None if on.len() >= 8 && a.seconds() >= 4.0 => {
-            let t = features::tempo(&stft::stft(&x, a.rate, 2048, 512), 70.0, 180.0);
+        None if on.len() >= 8 && x.len() as f64 / rate as f64 >= 4.0 => {
+            let t = features::tempo(&stft::stft(x, rate, 2048, 512), 70.0, 180.0);
             (t.confidence > 0.1).then_some((t.bpm, TempoSource::Estimated, t.confidence))
         }
         None => None,
     };
-    let on_grid = |tempo: Option<(f64, TempoSource, f64)>| {
+    let on_grid = |tempo: Option<Beat>| {
         let (bpm, source, trust) = tempo?;
-        timing::grid(&on, &timing::GridArgs { bpm, source, trust, division: o.division, origin: o.beat_at })
+        timing::grid(on, &timing::GridArgs { bpm, source, trust, division: o.division, origin: o.beat_at })
     };
     let mut grid = on_grid(tempo);
     // an estimate is often a simple ratio off: where the onsets do not fit it, one they fit clearly better is taken
@@ -110,6 +109,21 @@ pub fn analyze(a: &Audio, o: &Options) -> (Timing, Effects, Vec<String>) {
             grid = on_grid(tempo);
         }
     }
+    (tempo, grid)
+}
+
+/// a recording's beat grid alone
+pub fn grid_of(a: &Audio, o: &Options) -> Option<GridTiming> {
+    let x = a.mono();
+    beat(&x, a.rate, &timing::onsets(&x, a.rate), o).1
+}
+
+/// The whole report for one recording. Nothing here reads or writes a file.
+pub fn analyze(a: &Audio, o: &Options) -> (Timing, Effects, Vec<String>) {
+    let x = a.mono();
+    let mut notes = vec![];
+    let on = timing::onsets(&x, a.rate);
+    let (tempo, grid) = beat(&x, a.rate, &on, o);
     if grid.is_none() {
         notes.push("no beat grid: too few onsets, or no tempo found (give --bpm)".into());
     }
@@ -200,7 +214,7 @@ pub fn run(args: Analyze) -> Result<()> {
     Ok(())
 }
 
-fn trust(c: &Confidence) -> String {
+pub fn trust(c: &Confidence) -> String {
     let word = if c.score >= 0.7 {
         "good"
     } else if c.score >= 0.4 {

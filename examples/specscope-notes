@@ -1,0 +1,30 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11,<3.12"
+# dependencies = ["basic-pitch"]
+# ///
+"""specscope-notes: a WAV on stdin, its notes on stdout as JSON: [{"start", "end", "midi", "amp"}], seconds and 0..1.
+
+Basic Pitch (Spotify, Apache-2.0), whose small network comes with the package. Good at chords; a bass or a lead alone
+is read better by specscope itself. Everything stays on the machine it runs on."""
+import contextlib
+import json
+import logging
+import sys
+import tempfile
+
+
+def main():
+    logging.disable(logging.WARNING)
+    with contextlib.redirect_stdout(sys.stderr), tempfile.NamedTemporaryFile(suffix=".wav") as f:
+        from basic_pitch.inference import predict
+
+        f.write(sys.stdin.buffer.read())
+        f.flush()
+        _, _, found = predict(f.name)
+    notes = [dict(start=float(a), end=float(b), midi=int(m), amp=float(v)) for a, b, m, v, *_ in sorted(found)]
+    json.dump(notes, sys.stdout)
+
+
+if __name__ == "__main__":
+    main()

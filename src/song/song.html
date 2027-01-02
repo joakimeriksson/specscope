@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Specscope · song</title>
+<style>
+*{box-sizing:border-box}
+body{background:#10141e;color:#eff4f7;font:16px system-ui;margin:0}
+main{width:min(1500px,96%);margin:auto;padding-bottom:40px}
+header{position:sticky;top:0;padding:14px 0;background:#10141e;border-bottom:1px solid #495568;z-index:2}
+h1{font-size:22px;margin:0 0 6px}
+h2{font-size:18px;margin:26px 0 8px}
+p,small{color:#afbdce}
+nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button{color:inherit;background:#253143;border:1px solid transparent;padding:9px 14px;border-radius:6px;cursor:pointer;font:inherit}
+button:hover,button:focus-visible,button[aria-pressed=true]{border-color:#6bf2ce;color:#6bf2ce}
+input{width:100%;margin:12px 0 0;accent-color:#6bf2ce}
+output{margin-left:auto;font-variant-numeric:tabular-nums}
+.bars{display:flex;flex-wrap:wrap;gap:3px}
+.bars button{min-width:38px;padding:5px 6px;border-radius:4px}
+.bars button.now{outline:2px solid #ffcb88}
+.bars button.none{opacity:.35}
+pre{background:#182030;padding:10px;border-radius:6px;overflow:auto;margin:6px 0}
+img{width:100%;border-radius:6px;margin-top:10px}
+</style>
+<main>
+<header>
+<h1>Specscope · song</h1>
+<nav><button id="play">Play</button><span id="mix"></span><output id="time"></output></nav>
+<input id="position" type="range" min="0" step="0.01" value="0" aria-label="Position in the song">
+</header>
+<p id="info"></p>
+<p>Press an instrument to hear it alone; press it again for all of them. Press a bar to start there. Notes, chords and patterns are estimates.</p>
+<section id="chords"></section>
+<div id="parts"></div>
+<h2>Spectrograms with the notes found</h2>
+<img src="song.png" alt="Each instrument's spectrogram with the notes found in it">
+</main>
+<script>
+const r = REPORT_JSON;
+const el = (tag, text, parent) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (parent) parent.append(e); return e; };
+const id = n => document.getElementById(n);
+// the whole mix, and each instrument alone: one sounds at a time, so nothing has to run in step
+const names = ['mix', ...r.parts.map(p => p.name)];
+const sound = names.map(n => { const a = new Audio(n + '.wav'); a.preload = 'auto'; return a; });
+let on = 0, playing = false;
+const at = () => sound[on].currentTime;
+const pick = i => {
+  const t = at(); sound[on].pause(); on = i === on ? 0 : i; sound[on].currentTime = t;
+  if (playing) sound[on].play(); show();
+};
+const keys = names.map((n, i) => { const b = el('button', i ? n : 'all', id('mix')); b.style.marginRight = '6px'; b.onclick = () => pick(i); return b; });
+const play = () => { playing = !playing; playing ? sound[on].play() : sound[on].pause(); show(); };
+const go = t => { sound[on].currentTime = Math.max(0, t); };
+id('play').onclick = play;
+id('position').oninput = e => go(+e.target.value);
+document.addEventListener('keydown', e => { if (e.code === 'Space' && e.target.tagName !== 'BUTTON') { e.preventDefault(); play(); } });
+sound[0].onloadedmetadata = () => { id('position').max = sound[0].duration; };
+sound.forEach(a => a.onended = () => { playing = false; show(); });
+id('info').textContent = `${r.bpm.toFixed(2)} BPM, ${r.bars} bars, ${r.key}. ` + r.notes.join('. ');
+const cells = [];
+const row = (parent, labels) => {
+  const d = el('div', null, parent); d.className = 'bars';
+  labels.forEach((l, b) => { const c = el('button', l, d); if (l === '-') c.className = 'none'; c.title = 'bar ' + (b + 1);
+    c.onclick = () => { go(r.downbeat_s + b * r.bar_s); if (!playing) play(); }; (cells[b] ||= []).push(c); });
+};
+if (r.chords.some(c => c.some(x => x !== '-'))) { el('h2', 'Chords', id('chords')); row(id('chords'), r.chords.map(([a, b]) => a === b ? a : a + ' ' + b)); }
+for (const p of r.parts) {
+  const s = el('section', null, id('parts')); el('h2', p.name, s);
+  row(s, p.bars.map(b => b === null ? '-' : p.patterns[b].label));
+  const often = [...p.patterns].sort((a, b) => b.times - a.times);
+  el('pre', often.slice(0, 6).map(q => q.steps.map((l, i) => (i ? '' : q.label).padEnd(4) + l + (i ? '' : `    ${q.times} bars, first in ${q.first_bar}`)).join('\n')).join('\n\n'), s);
+}
+function show() { id('play').textContent = playing ? 'Pause' : 'Play'; keys.forEach((b, i) => b.setAttribute('aria-pressed', i === on)); }
+let last = -1;
+function tick() {
+  const t = at(), b = Math.floor((t - r.downbeat_s) / r.bar_s); id('position').value = t;
+  id('time').textContent = `bar ${Math.max(0, b + 1)}   ${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+  if (b !== last) { (cells[last] || []).forEach(c => c.classList.remove('now')); (cells[b] || []).forEach(c => c.classList.add('now')); last = b; }
+  requestAnimationFrame(tick);
+}
+show(); tick();
+</script>
+</html>
