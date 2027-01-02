@@ -27,7 +27,7 @@ specscope map song.wav --bpm auto -o map.png   # its sections, bar by bar
 
 | Question | Command |
 | --- | --- |
-| Which notes, drums and chords are in this song? | `specscope song song.wav -o out --worker examples/specscope-separate --notes-worker examples/specscope-notes` |
+| Which notes, drums and chords are in this song? | `specscope song song.wav -o out --worker examples/specscope-separate` |
 | Where are the drops, breaks and stops? | `specscope map song.wav --bpm auto -o map.png` |
 | What are the tempo, key and chords? | `specscope tempo song.wav`, `key song.wav`, `chords song.wav --bpm auto` |
 | Does my version play the same rhythm as the original? | `specscope steps original.wav mine.wav --bpm 120 -o steps.png` |
@@ -37,7 +37,7 @@ specscope map song.wav --bpm auto -o map.png   # its sections, bar by bar
 | Is this synth note in tune? What is it made of? | `specscope pitch note.wav`, `partials note.wav`, `envelope note.wav` |
 | How loud is it? | `specscope stats song.wav` |
 
-The first one splits the song with two example programs, so run it in the `specscope` folder; it needs
+The first one splits the song with an example program, so run it in the `specscope` folder; it needs
 [uv](https://docs.astral.sh/uv/) ([how it works](docs/song.md)).
 
 Add `:30:45` to a file name to look at second 30 to 45 only: `song.wav:30:45`.
@@ -53,10 +53,11 @@ Add `:30:45` to a file name to look at second 30 to 45 only: `song.wav:30:45`.
 
 - **Notes, chords, sections and effects are estimates.** The guides say how they were measured and what fools them.
 - **Nothing leaves your machine** unless you ask for it with `--ssh`.
-- **Python is only needed for `song` and `stems`**, when they have to split a recording or read chords with a neural
-  network. Everything else is the one program.
+- **Python is only needed for `song` and `stems`**, when they have to split a recording. Everything else, the reading of
+  chords with a neural network too, is the one program.
 
 ## License
 
-MIT. The example programs use [Demucs](https://github.com/adefossez/demucs) and
-[Basic Pitch](https://github.com/spotify/basic-pitch), which have their own licences.
+MIT. The chord reader's network is [Basic Pitch](https://github.com/spotify/basic-pitch), © Spotify, under the
+[Apache License 2.0](src/song/basic_pitch/README.md). The example programs use [Demucs](https://github.com/adefossez/demucs)
+and [SubRoFormer](https://github.com/ArchiMickey/SubRoformer), which have their own licences.

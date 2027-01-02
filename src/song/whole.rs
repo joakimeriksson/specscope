@@ -1,12 +1,12 @@
 //! One song: split into instruments, each read note by note, laid on the song's bars, and the bars that repeat named.
 
-use super::{archive, drums, voice};
+use super::{archive, chords, drums, voice};
 use crate::diagnostics::{
     self,
     report::Confidence,
     stats::{median, quantile},
 };
-use crate::{audio, features as fx, midi, notes, notes::Note, open, render::Canvas, stems, stft, views, write_json};
+use crate::{audio, features as fx, midi, notes::Note, open, render::Canvas, stems, stft, views, write_json};
 use crate::{Audio, RawFmt};
 use anyhow::{ensure, Context, Result};
 use clap::Args;
@@ -33,8 +33,7 @@ pub struct Song {
     /// Run specscope-separate on this host instead: the audio is sent there
     #[arg(long)]
     ssh: Option<String>,
-    /// Program that reads chords better than the built-in way: WAV on stdin, JSON notes on stdout
-    /// (examples/specscope-notes)
+    /// Another program to read the chords: WAV on stdin, on stdout JSON notes [{"start", "end", "midi", "amp"}]
     #[arg(long)]
     notes_worker: Option<PathBuf>,
     /// Tempo; estimated without it
@@ -160,8 +159,6 @@ fn split(args: &Song, mix: &Path, dir: &Path) -> Result<Vec<(&'static str, Audio
 
 fn read(name: &str, a: &Audio, worker: Option<&PathBuf>, wav: &Path) -> Result<(&'static str, Vec<Read>)> {
     let x = a.mono();
-    let plain =
-        |n: Note| Read { start: n.start, end: n.end, midi: n.midi, name: n.name, velocity: n.velocity, slide: false };
     Ok(match name {
         "drums" => {
             let hit = |h: drums::Hit| Read {
@@ -207,7 +204,17 @@ fn read(name: &str, a: &Audio, worker: Option<&PathBuf>, wav: &Path) -> Result<(
                 });
                 ("several voices, by the notes worker", n.collect())
             }
-            None => ("several voices, by templates", notes::transcribe(a).into_iter().map(plain).collect()),
+            None => {
+                let n = chords::notes(&x, a.rate).into_iter().map(|n| Read {
+                    start: n.start,
+                    end: n.end,
+                    midi: n.midi,
+                    name: fx::note_name(n.midi),
+                    velocity: n.velocity(),
+                    slide: false,
+                });
+                ("several voices, by Basic Pitch", n.collect())
+            }
         },
     })
 }

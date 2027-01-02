@@ -1,0 +1,56 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11,<3.13"
+# dependencies = [
+#   "subroformer @ git+https://github.com/ArchiMickey/SubRoformer@adb2424e99b00393602f365a22a3ed831fc276fe",
+#   "numba>=0.60", "numpy", "scipy", "soundfile", "torch",
+# ]
+# ///
+"""specscope-separate-subroformer: a song's WAV on stdin, a ZIP of its instruments on stdout.
+
+SubRoFormer (MIT, code and weights; 207 MB fetched the first time). Newer than Demucs and better on recorded bands, but
+some nine times slower on a Mac, and a synthesizer's bass can land in "other". Everything stays on the machine it
+runs on."""
+import argparse
+import contextlib
+import io
+import sys
+import zipfile
+
+WEIGHTS = "checkpoints/subroformer_base_4stem_1400000_ema_fp16.safetensors"
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--overlap", type=int, default=2, help="passes over every moment: 4 is the authors' own, twice as slow")
+    a = ap.parse_args()
+    with contextlib.redirect_stdout(sys.stderr):        # (stdout is the archive's alone)
+        import numpy as np
+        import soundfile as sf
+        from huggingface_hub import hf_hub_download
+        from scipy.signal import resample_poly
+        from subroformer.configs import get_config_path
+        from subroformer.inference import engine
+
+        def at(x, old, new):
+            g = np.gcd(old, new)
+            return x if old == new else resample_poly(x, new // g, old // g, axis=-1).astype("float32")
+
+        x, rate = sf.read(io.BytesIO(sys.stdin.buffer.read()), always_2d=True, dtype="float32")
+        x = (x if x.shape[1] > 1 else x.repeat(2, axis=1))[:, :2].T
+        config = engine.load_inference_config(get_config_path("sbroformer_base_4stem.yaml"))
+        model = engine.build_model(config)
+        engine.load_model_checkpoint(model, hf_hub_download("archimickey/SubRoformer", WEIGHTS))
+        device = engine.resolve_device("auto")
+        own = int(config.audio.sample_rate)
+        stems = engine.separate_audio(model.to(device).eval(), at(x, rate, own), config, hop_ratio=a.overlap,
+                                      amp_dtype=engine.resolve_amp_dtype(device))
+    with zipfile.ZipFile(sys.stdout.buffer, "w") as z:      # (stored: specscope reads no other)
+        for name, y in stems.items():
+            b = io.BytesIO()
+            sf.write(b, at(y, own, rate)[:, :x.shape[1]].T, rate, format="WAV", subtype="FLOAT")
+            z.writestr(f"{name}.wav", b.getvalue())
+
+
+if __name__ == "__main__":
+    main()
