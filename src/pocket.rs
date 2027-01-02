@@ -17,20 +17,25 @@ pub struct Pocket {
     a: String,
     /// Rendered drum stem
     b: String,
+    /// A's tempo
     #[arg(long)]
     bpm: f64,
+    /// B's tempo, when it is another
     #[arg(long)]
     bpm_b: Option<f64>,
-    /// First downbeat in each clip in seconds
+    /// A's first downbeat, seconds into the clip
     #[arg(long, default_value_t = 0.)]
     downbeat: f64,
+    /// B's first downbeat, seconds into the clip
     #[arg(long, default_value_t = 0.)]
     downbeat_b: f64,
     /// Match within this many milliseconds on A's clock
     #[arg(long, default_value_t = 45.)]
     window_ms: f64,
+    /// The number of the bar the clips start with
     #[arg(long, default_value_t = 1)]
     first_bar: usize,
+    /// Every strike as JSON
     #[arg(long)]
     json: Option<PathBuf>,
     #[command(flatten)]
