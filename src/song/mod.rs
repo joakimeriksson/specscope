@@ -1,11 +1,12 @@
 //! A whole song taken apart: its instruments, and what each of them plays.
 
 mod archive;
+mod chords;
 pub mod drums;
 pub mod voice;
 pub mod whole;
 
-use crate::{midi, notes::Note, open, write_json, RawFmt};
+use crate::{features::note_name, midi, notes::Note, open, write_json, RawFmt};
 use anyhow::Result;
 use clap::{Args, ValueEnum};
 use std::path::PathBuf;
@@ -15,6 +16,8 @@ pub enum Kind {
     /// one note at a time: a bass, a lead
     Voice,
     Drums,
+    /// several notes at a time
+    Chords,
 }
 
 #[derive(Args)]
@@ -61,6 +64,13 @@ pub fn part(args: Part) -> Result<()> {
             plain.push(note(h.start, h.start + 0.05, h.midi, h.drum.name().into(), h.velocity));
         }
         write_json(&args.json, &h)?;
+    } else if args.kind == Kind::Chords {
+        for n in chords::notes(&x, a.rate) {
+            let n = note(n.start + start, n.end + start, n.midi, note_name(n.midi), n.velocity());
+            println!("{:9.3} {:9.3}  {:4} {:3}  vel {:3}", n.start, n.end, n.name, n.midi, n.velocity);
+            plain.push(n);
+        }
+        write_json(&args.json, &plain)?;
     } else {
         let mut n = voice::notes(&x, a.rate, args.fmin, args.fmax);
         for n in &mut n {

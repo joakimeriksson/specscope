@@ -204,20 +204,3 @@ pub fn pick(h: &[Vec<f32>], t: &Templates, frame_s: f64, rel: f32, frame_rel: f3
     notes.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap().then(a.midi.cmp(&b.midi)));
     notes
 }
-
-/// the notes of a stretch with the synthetic templates and the `notes` command's own defaults
-pub fn transcribe(a: &Audio) -> Vec<Note> {
-    let hop = (a.rate as usize / 100).max(64);
-    let s = crate::stft::harmonic(&stft(&a.mono(), a.rate, 8192, hop), 31, 31);
-    if s.db.is_empty() {
-        return vec![];
-    }
-    let t = synthetic(28, 96, 10, 1.0);
-    let h = activations(&logspec(&s), &t, 120);
-    let mut n = pick(&h, &t, hop as f64 / a.rate as f64, 0.06, 0.25, 0.06);
-    for n in &mut n {
-        n.start += s.frame_time(0);
-        n.end += s.frame_time(0);
-    }
-    n
-}

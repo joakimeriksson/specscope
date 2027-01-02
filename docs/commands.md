@@ -53,7 +53,7 @@ specscope notes song.wav:61.4:76.4 --lo 60 --hi 96 --midi lead.mid --bpm 128 --g
 | Command | What | Guide |
 | --- | --- | --- |
 | `song` | A whole song apart: instruments, notes, patterns, chords, and a page to hear it | [Take a song apart](song.md) |
-| `part` | The notes of one instrument that has a track to itself: a single voice, or drums | [Take a song apart](song.md#one-instrument-alone) |
+| `part` | The notes of one instrument that has a track to itself: a single voice, several notes at once, or drums | [Take a song apart](song.md#one-instrument-alone) |
 | `stems` | Only the split into instruments, as a ZIP | [Take a song apart](song.md#workers) |
 | `steps` | A and B on a grid of sixteenths: hits, holes, spills | [Compare two recordings](compare.md#steps) |
 | `line` | One voice note by note: start, length, gaps, filter | [Compare two recordings](compare.md#line) |

@@ -3,7 +3,7 @@ name = "specscope"
 version = "0.1.0"
 edition = "2021"
 description = "Fast spectrogram views and audio analytics for comparing synth renders: spectrograms, A/B, section maps, bands, onsets and tempo"
-license = "MIT"
+license = "MIT AND Apache-2.0"
 repository = "https://github.com/joakimeriksson/specscope"
 readme = "README.md"
 
